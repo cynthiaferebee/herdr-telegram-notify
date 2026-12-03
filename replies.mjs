@@ -59,6 +59,57 @@ import {
 const POLL_SECONDS = 50; // how long Telegram holds the request open with nothing to say
 const IDLE_BACKOFF = 5000; // after a failed poll, before trying again
 const MAX_TEXT = 4000; // a prompt longer than this is a paste accident
+const HOUSE_COMMANDS_RE = /^\/?(commands?|command list|list( of)?( the)? commands|commands list|house commands|show( me)?( the)? commands|help|what can (you|i|we) (do|say)|what can the house (do|say)|what commands (are there|can i say)|what do you do)(?:@[A-Za-z0-9_]+)?[!.?\s]*$/i;
+
+function isAllowedSender(fromId, allowList) {
+  const ids = String(allowList ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!ids.length) return true;
+  return fromId !== undefined && fromId !== null && ids.includes(String(fromId));
+}
+
+function chunkText(text, limit = 3800) {
+  const parts = [];
+  let cur = "";
+  for (const block of text.split("\n\n")) {
+    if (cur && cur.length + block.length + 2 > limit) {
+      parts.push(cur.trim());
+      cur = "";
+    }
+    cur += block + "\n\n";
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+async function maybeHandleHouseCommands(update) {
+  const host = String(cfg("HOUSE_COMMANDS_HOST") ?? "").trim();
+  if (!host) return false;
+  const msg = update?.message;
+  if (!msg || !msg.text || msg.from?.is_bot) return false;
+  if (String(msg.chat?.id) !== String(chatId)) return false;
+  if (!isAllowedSender(msg.from?.id, cfg("REPLY_ALLOWED_USER_IDS"))) return false;
+  // Do not hijack replies aimed at a specific Herdr agent notification
+  const rep = msg.reply_to_message;
+  if (rep && !rep.forum_topic_created && rep.message_id !== msg.message_thread_id) return false;
+  const text = msg.text.trim();
+  if (!HOUSE_COMMANDS_RE.test(text)) return false;
+
+  const threadId = msg.message_thread_id && msg.message_thread_id > 1 ? msg.message_thread_id : undefined;
+  const res = spawnSync(
+    "ssh",
+    ["-o", "ConnectTimeout=6", host, "~/home-backbone/ha-venv/bin/python ~/home-backbone/scripts/commands_directory.py --text"],
+    { encoding: "utf8", timeout: 45_000, stdio: ["ignore", "pipe", "pipe"] }
+  );
+  const out = (res.stdout || "").trim();
+  const body = res.status === 0 && out ? out : "Sorry, I could not build the commands list just now.";
+  for (const part of chunkText(body)) {
+    const payload = { chat_id: chatId, text: part, reply_to_message_id: msg.message_id };
+    if (threadId) payload.message_thread_id = threadId;
+    await telegram("sendMessage", payload, 15_000);
+  }
+  console.log(`herdr-telegram-notify: answered house commands trigger (${text}) via ${host}`);
+  return true;
+}
 
 const stateDir = process.env.HERDR_PLUGIN_STATE_DIR;
 if (!stateDir) {
@@ -842,6 +893,7 @@ for (;;) {
     // delivered, not delivered at the next start.
     offset = Math.max(offset, update.update_id + 1);
     if (stopping) continue;
+    if (await maybeHandleHouseCommands(update)) continue;
     const reply = usableReply(update, chatId, cfg("REPLY_ALLOWED_USER_IDS"));
     if (!reply) continue;
     // Told first, so the button stops spinning; what happened to the answer

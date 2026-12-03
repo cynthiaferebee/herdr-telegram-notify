@@ -129,7 +129,7 @@ export function loadEnvFile(dir) {
 
 // Keys the plugin reads that have no default: the two required ones, and the
 // mute length the mute action and a bare /mute use.
-export const EXTRA_KEYS = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "MUTE_MINUTES"];
+export const EXTRA_KEYS = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN_KEYCHAIN", "TELEGRAM_CHAT_ID", "MUTE_MINUTES", "HOUSE_COMMANDS_HOST"];
 
 // A .env key nobody reads is silent by nature: SHOW_TOKEN looks exactly like a
 // setting that is working, and the message it was meant to change never changes.

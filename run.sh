@@ -9,6 +9,25 @@ script="$dir/${1:-notify.mjs}"
 # Keep the remaining arguments so hooks can select a mode such as --startup.
 if [ "$#" -gt 0 ]; then shift; fi
 
+# Ensure Homebrew keg-only util-linux (flock) and user local bins are on PATH.
+PATH="$PATH:/opt/homebrew/opt/util-linux/bin:$HOME/.local/bin"
+export PATH
+
+# Load TELEGRAM_BOT_TOKEN from macOS Keychain when configured in plugin .env
+# via TELEGRAM_BOT_TOKEN_KEYCHAIN (keeps secrets out of plaintext .env files).
+if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${HERDR_PLUGIN_CONFIG_DIR:-}" ] && [ -f "$HERDR_PLUGIN_CONFIG_DIR/.env" ]; then
+  kc_svc=$(sed -n 's/^[[:space:]]*TELEGRAM_BOT_TOKEN_KEYCHAIN[[:space:]]*=[[:space:]]*//p' "$HERDR_PLUGIN_CONFIG_DIR/.env" | head -1 | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+  if [ -n "$kc_svc" ] && [ -x /usr/bin/security ]; then
+    tok=$(/usr/bin/security find-generic-password -s "$kc_svc" -w 2>/dev/null || true)
+    if [ -n "$tok" ]; then
+      TELEGRAM_BOT_TOKEN="$tok"
+      export TELEGRAM_BOT_TOKEN
+    fi
+    unset tok
+  fi
+  unset kc_svc
+fi
+
 # /usr/bin/node on an old distribution can be far behind what this needs, and the
 # failure it produces is a syntax error rather than anything that names a
 # version — so a candidate has to prove itself before it is used.
