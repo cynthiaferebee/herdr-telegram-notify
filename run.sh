@@ -13,6 +13,10 @@ if [ "$#" -gt 0 ]; then shift; fi
 PATH="$PATH:/opt/homebrew/opt/util-linux/bin:$HOME/.local/bin"
 export PATH
 
+# Clear inherited proxy vars (e.g. stale Herdr server env proxy) so Node fetch
+# reaches api.telegram.org directly.
+unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NODE_USE_ENV_PROXY
+
 # Load TELEGRAM_BOT_TOKEN from macOS Keychain when configured in plugin .env
 # via TELEGRAM_BOT_TOKEN_KEYCHAIN (keeps secrets out of plaintext .env files).
 if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${HERDR_PLUGIN_CONFIG_DIR:-}" ] && [ -f "$HERDR_PLUGIN_CONFIG_DIR/.env" ]; then
