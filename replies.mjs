@@ -216,6 +216,7 @@ if (!release) {
 
 let cfg = loadConfig();
 const token = cfg("TELEGRAM_BOT_TOKEN");
+delete process.env.TELEGRAM_BOT_TOKEN;
 let chatId = cfg("TELEGRAM_CHAT_ID");
 if (!token || !chatId) {
   console.error("herdr-telegram-notify: replies need TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID");
