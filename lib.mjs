@@ -1852,3 +1852,39 @@ export function readTurn(source, maxRecords = 1500) {
     cost: codex ? undefined : cost,
   };
 }
+
+const OBSIDIAN_PLUGIN_CB_RE = /^op:[aod]:(?:[OCXHE]:[mb]:[a-z0-9][a-z0-9._-]{0,54}|t:[mb]:[a-f0-9]{10})$/;
+
+/**
+ * Validate an inline-button callback_query emitted by `obsidian-plugins watch-scan`.
+ * Returns `{ status: "ignore" | "unauthorized" | "invalid" | "ok", callbackId?, chatId?, messageId?, data? }`.
+ */
+export function parseObsidianPluginCallback(update, chatId, allowList) {
+  const cb = update?.callback_query;
+  if (!cb || typeof cb.data !== "string" || !cb.data.startsWith("op:")) {
+    return { status: "ignore" };
+  }
+  if (cb.from?.is_bot) return { status: "unauthorized", callbackId: cb.id };
+  const msgChatId = cb.message?.chat?.id;
+  if (!msgChatId || String(msgChatId) !== String(chatId)) {
+    return { status: "unauthorized", callbackId: cb.id };
+  }
+  const ids = String(allowList ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (ids.length && (cb.from?.id === undefined || cb.from?.id === null || !ids.includes(String(cb.from.id)))) {
+    return { status: "unauthorized", callbackId: cb.id };
+  }
+  const data = cb.data.trim();
+  if (data.includes("..") || !OBSIDIAN_PLUGIN_CB_RE.test(data)) {
+    return { status: "invalid", callbackId: cb.id };
+  }
+  return {
+    status: "ok",
+    callbackId: cb.id,
+    chatId: msgChatId,
+    messageId: cb.message?.message_id,
+    data,
+  };
+}

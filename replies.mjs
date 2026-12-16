@@ -7,7 +7,8 @@
 
 import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import { execFile, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { coreAgent, coreMachines, createWorktree, freshSpaceId, freshTabId, hcRun, isCore, machineOf } from "./core.mjs";
 
@@ -38,6 +39,7 @@ import {
   loadSnapshot,
   maskSecrets,
   muteMinutes,
+  parseObsidianPluginCallback,
   questionOnScreen,
   readMessageMap,
   redact,
@@ -108,6 +110,73 @@ async function maybeHandleHouseCommands(update) {
     await telegram("sendMessage", payload, 15_000);
   }
   console.log(`herdr-telegram-notify: answered house commands trigger (${text}) via ${host}`);
+  return true;
+}
+
+function runObsidianPluginsCallback(parsed) {
+  const bin = process.env.OBSIDIAN_PLUGINS_BIN || join(homedir(), ".local", "bin", "obsidian-plugins");
+  execFile(
+    bin,
+    ["callback", parsed.data, "--json"],
+    { timeout: 90_000, maxBuffer: 1024 * 1024, env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:${join(homedir(), ".local", "bin")}` } },
+    async (err, stdout, stderr) => {
+      let finalText = "";
+      try {
+        const res = JSON.parse(String(stdout || "").trim());
+        if (res && typeof res.text === "string" && res.text.trim()) {
+          finalText = res.text.trim();
+        }
+      } catch {
+        // fall through to generic error message below
+      }
+      if (!finalText) {
+        const detail = (err?.killed ? "timed out after 90s" : String(stderr || stdout || err?.message || "unknown error").trim().split("\n").pop()) || "unknown error";
+        finalText = `Obsidian plugin action failed: ${detail.slice(0, 220)}`;
+      }
+      if (parsed.messageId) {
+        await telegram(
+          "editMessageText",
+          {
+            chat_id: parsed.chatId,
+            message_id: parsed.messageId,
+            text: finalText.slice(0, 3900),
+            reply_markup: { inline_keyboard: [] },
+          },
+          15_000
+        );
+      }
+      console.log(`herdr-telegram-notify: obsidian-plugins callback (${parsed.data}) -> ${finalText.split("\n")[0]}`);
+    }
+  );
+}
+
+async function maybeHandleObsidianPluginCallback(update) {
+  const parsed = parseObsidianPluginCallback(update, chatId, cfg("REPLY_ALLOWED_USER_IDS"));
+  if (parsed.status === "ignore") return false;
+  if (parsed.status === "unauthorized") {
+    if (parsed.callbackId) {
+      await telegram("answerCallbackQuery", { callback_query_id: parsed.callbackId, text: "Unauthorized" }, 10_000);
+    }
+    return true;
+  }
+  if (parsed.status === "invalid") {
+    if (parsed.callbackId) {
+      await telegram("answerCallbackQuery", { callback_query_id: parsed.callbackId, text: "Invalid plugin action" }, 10_000);
+    }
+    return true;
+  }
+  // Stop button spinner and immediately strip buttons to prevent double-tap races.
+  if (parsed.callbackId) {
+    await telegram("answerCallbackQuery", { callback_query_id: parsed.callbackId, text: "Applying…" }, 10_000);
+  }
+  if (parsed.messageId) {
+    await telegram(
+      "editMessageReplyMarkup",
+      { chat_id: parsed.chatId, message_id: parsed.messageId, reply_markup: { inline_keyboard: [] } },
+      10_000
+    );
+  }
+  runObsidianPluginsCallback(parsed);
   return true;
 }
 
@@ -894,6 +963,7 @@ for (;;) {
     offset = Math.max(offset, update.update_id + 1);
     if (stopping) continue;
     if (await maybeHandleHouseCommands(update)) continue;
+    if (await maybeHandleObsidianPluginCallback(update)) continue;
     const reply = usableReply(update, chatId, cfg("REPLY_ALLOWED_USER_IDS"));
     if (!reply) continue;
     // Told first, so the button stops spinning; what happened to the answer
