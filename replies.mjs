@@ -97,10 +97,12 @@ async function maybeHandleHouseCommands(update) {
   if (!HOUSE_COMMANDS_RE.test(text)) return false;
 
   const threadId = msg.message_thread_id && msg.message_thread_id > 1 ? msg.message_thread_id : undefined;
+  const houseEnv = { ...process.env };
+  delete houseEnv.TELEGRAM_BOT_TOKEN;
   const res = spawnSync(
     "ssh",
     ["-o", "ConnectTimeout=6", host, "~/home-backbone/ha-venv/bin/python ~/home-backbone/scripts/commands_directory.py --text"],
-    { encoding: "utf8", timeout: 45_000, stdio: ["ignore", "pipe", "pipe"] }
+    { encoding: "utf8", timeout: 45_000, stdio: ["ignore", "pipe", "pipe"], env: houseEnv }
   );
   const out = (res.stdout || "").trim();
   const body = res.status === 0 && out ? out : "Sorry, I could not build the commands list just now.";
@@ -115,10 +117,15 @@ async function maybeHandleHouseCommands(update) {
 
 function runObsidianPluginsCallback(parsed) {
   const bin = process.env.OBSIDIAN_PLUGINS_BIN || join(homedir(), ".local", "bin", "obsidian-plugins");
+  const childEnv = {
+    ...process.env,
+    PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:${join(homedir(), ".local", "bin")}`,
+  };
+  delete childEnv.TELEGRAM_BOT_TOKEN;
   execFile(
     bin,
     ["callback", parsed.data, "--json"],
-    { timeout: 90_000, maxBuffer: 1024 * 1024, env: { ...process.env, PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:${join(homedir(), ".local", "bin")}` } },
+    { timeout: 90_000, maxBuffer: 1024 * 1024, env: childEnv },
     async (err, stdout, stderr) => {
       let finalText = "";
       try {

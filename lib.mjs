@@ -1873,7 +1873,8 @@ export function parseObsidianPluginCallback(update, chatId, allowList) {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  if (ids.length && (cb.from?.id === undefined || cb.from?.id === null || !ids.includes(String(cb.from.id)))) {
+  // Fail closed: require an explicit sender allowlist for host-mutating callbacks.
+  if (!ids.length || cb.from?.id === undefined || cb.from?.id === null || !ids.includes(String(cb.from.id))) {
     return { status: "unauthorized", callbackId: cb.id };
   }
   const data = cb.data.trim();

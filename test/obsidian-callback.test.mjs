@@ -32,6 +32,11 @@ test("rejects unauthorized chat, bot sender, or disallowed user", () => {
     callback_query: { id: "4", from: { id: 123456, is_bot: true }, data: "op:a:C:m:watchdeck", message: { chat: { id: -1004381160173 }, message_id: 9 } },
   };
   assert.equal(parseObsidianPluginCallback(botSender, CHAT, ALLOW).status, "unauthorized");
+
+  const emptyAllowList = {
+    callback_query: { id: "4b", from: { id: 123456 }, data: "op:a:C:m:watchdeck", message: { chat: { id: -1004381160173 }, message_id: 9 } },
+  };
+  assert.equal(parseObsidianPluginCallback(emptyAllowList, CHAT, "").status, "unauthorized");
 });
 
 test("rejects malformed or path-traversal op: payloads", () => {
